@@ -18,6 +18,10 @@ func main() {
 		log.Fatal("playlist is required")
 	}
 
+	if *workers < 1 {
+		log.Fatal("workers must be at least 1")
+	}
+
 	d := youtube.New(*output, *workers)
 
 	if err := d.DownloadPlaylist(*playlist); err != nil {
