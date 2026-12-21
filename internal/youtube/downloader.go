@@ -6,8 +6,14 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"strconv"
 	"sync"
 )
+
+type job struct {
+	index int
+	url   string
+}
 
 type Downloader struct {
 	OutputDir string
@@ -34,7 +40,8 @@ func (d *Downloader) DownloadPlaylist(playlistURL string) error {
 	fmt.Printf("Found %d videos\n", len(videoURLs))
 	fmt.Printf("Starting %d workers\n", d.Workers)
 
-	jobs := make(chan string)
+	width := max(3, len(strconv.Itoa(len(videoURLs))))
+	jobs := make(chan job)
 	var wg sync.WaitGroup
 
 	for i := 1; i <= d.Workers; i++ {
@@ -43,10 +50,10 @@ func (d *Downloader) DownloadPlaylist(playlistURL string) error {
 		go func(workerID int) {
 			defer wg.Done()
 
-			for url := range jobs {
-				fmt.Printf("[Worker %d] Downloading %s\n", workerID, url)
+			for j := range jobs {
+				fmt.Printf("[Worker %d] Downloading %s\n", workerID, j.url)
 
-				if err := d.downloadVideo(url); err != nil {
+				if err := d.downloadVideo(j.url, outputTemplate(d.OutputDir, j.index, width)); err != nil {
 					fmt.Printf("[Worker %d] ERROR: %v\n", workerID, err)
 					continue
 				}
@@ -56,8 +63,8 @@ func (d *Downloader) DownloadPlaylist(playlistURL string) error {
 		}(i)
 	}
 
-	for _, url := range videoURLs {
-		jobs <- url
+	for i, url := range videoURLs {
+		jobs <- job{index: i + 1, url: url}
 	}
 
 	close(jobs)
@@ -91,7 +98,11 @@ func (d *Downloader) getPlaylistVideos(playlistURL string) ([]string, error) {
 	return urls, scanner.Err()
 }
 
-func (d *Downloader) downloadVideo(videoURL string) error {
+func outputTemplate(dir string, index, width int) string {
+	return fmt.Sprintf("%s/%0*d - %%(title)s.%%(ext)s", dir, width, index)
+}
+
+func (d *Downloader) downloadVideo(videoURL, template string) error {
 	cmd := exec.Command(
 		"yt-dlp",
 		"--extract-audio",
@@ -100,7 +111,7 @@ func (d *Downloader) downloadVideo(videoURL string) error {
 		"--embed-metadata",
 		"--embed-thumbnail",
 		"-o",
-		fmt.Sprintf("%s/%%(title)s.%%(ext)s", d.OutputDir),
+		template,
 		videoURL,
 	)
 
